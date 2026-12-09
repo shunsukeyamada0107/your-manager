@@ -124,13 +124,28 @@ export default function ExpensesPage() {
     return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
   });
 
+  // 退勤は営業日の切り替え時刻を過ぎた後も、翌朝7時までは選べるよう、24時間を超える枠（例：「30:00」＝翌6時）を追加する
+  // （例：切り替え6時の店は 翌06:00〜翌07:00、切り替え4時の店は 翌04:00〜翌07:00。切り替えが7時より後の店は追加なし）
+  const END_EXTRA_UNTIL_HOUR = 7;
+  const endExtraOptions = Array.from({ length: Math.max(0, (END_EXTRA_UNTIL_HOUR - cutoffHour) * 2 + 1) }, (_, i) => {
+    const minutes = cutoffHour * 60 + (48 + i) * 30; // 切り替え時刻から24時間後〜翌7時
+    const h = Math.floor(minutes / 60);
+    const label = `翌${String(h % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+    return { value: `${String(h)}:${String(minutes % 60).padStart(2, "0")}`, label };
+  });
+
   function timeToDate(hhmm: string): Date | null {
     const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
     if (!m) return null;
-    const h = Number(m[1]);
+    let h = Number(m[1]);
     const min = Number(m[2]);
     const d = new Date(`${businessDate}T00:00:00`);
-    if (h < cutoffHour) d.setDate(d.getDate() + 1);
+    if (h >= 24) {
+      d.setDate(d.getDate() + 1);
+      h -= 24;
+    } else if (h < cutoffHour) {
+      d.setDate(d.getDate() + 1);
+    }
     d.setHours(h, min, 0, 0);
     return d;
   }
@@ -462,6 +477,11 @@ export default function ExpensesPage() {
                 {halfHourOptions.map((t) => (
                   <option key={t} value={t}>
                     {t}
+                  </option>
+                ))}
+                {endExtraOptions.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
                   </option>
                 ))}
               </select>

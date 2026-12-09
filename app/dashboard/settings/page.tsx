@@ -72,13 +72,87 @@ const ACCENT_PRESETS = [
   { name: "Carbon", hex: "#C7CDD6" },
 ] as const;
 
-function SectionHeader({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+// 押すと中身がふわっと開閉するしくみ（高さを0→自動へ動かす）。動きを減らす設定の端末では即時に切り替える
+function Expand({ open, children }: { open: boolean; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2.5 mb-3">
-      <span className="w-8 h-8 rounded-full bg-gold/12 text-gold flex items-center justify-center shrink-0">
-        {icon}
-      </span>
-      <span className="font-extrabold text-base">{children}</span>
+    <div
+      className={`grid transition-[grid-template-rows,opacity,visibility] duration-300 ease-out motion-reduce:transition-none ${
+        open ? "grid-rows-[1fr] opacity-100 visible" : "grid-rows-[0fr] opacity-0 invisible"
+      }`}
+    >
+      {/* 閉じている間はinvisibleで、中の入力欄にキーボードで移動しないようにする */}
+      <div className="overflow-hidden min-h-0">{children}</div>
+    </div>
+  );
+}
+
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`shrink-0 text-gray-500 transition-transform duration-300 motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+// 設定の大きな区切り（最初は閉じておき、見出しを押すと開く）
+function SettingsSection({
+  icon,
+  title,
+  children,
+}: {
+  icon: React.ReactNode;
+  title: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-xl border border-line">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="w-full flex items-center gap-2.5 p-4 text-left"
+      >
+        <span className="w-8 h-8 rounded-full bg-gold/12 text-gold flex items-center justify-center shrink-0">
+          {icon}
+        </span>
+        <span className="flex-1 font-extrabold text-base">{title}</span>
+        <Chevron open={open} />
+      </button>
+      <Expand open={open}>
+        <div className="px-4 pb-4">{children}</div>
+      </Expand>
+    </div>
+  );
+}
+
+// 区切りの中の小さなまとまり（店舗設定の中を「基本」「歩合・給与」などに分ける）
+function SubSection({ title, children }: { title: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-xl border border-line bg-elevated">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="w-full flex items-center justify-between gap-2 px-3 py-3 text-left"
+      >
+        <span className="text-sm font-bold text-gray-200">{title}</span>
+        <Chevron open={open} />
+      </button>
+      <Expand open={open}>
+        <div className="px-3 pb-3 space-y-3">{children}</div>
+      </Expand>
     </div>
   );
 }
@@ -1749,401 +1823,409 @@ export default function SettingsPage() {
         <span className="text-gold text-lg">›</span>
       </Link>
 
-      <div className="rounded-xl border border-line p-4">
-        <SectionHeader icon={<GearSectionIcon />}>店舗設定</SectionHeader>
-        <div className="rounded-xl border border-line bg-elevated p-3 space-y-3">
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">店舗名</label>
-            <input
-              value={storeNameDraft}
-              onChange={(e) => setStoreNameDraft(e.target.value)}
-              className="w-full rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">消費税率（%）</label>
-            <input
-              value={taxRateDraft}
-              onChange={(e) => setTaxRateDraft(e.target.value)}
-              inputMode="numeric"
-              className="w-24 rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">会計金額の端数処理（会計・売上・歩合すべてに反映されます）</label>
-            <select
-              value={roundUnitDraft}
-              onChange={(e) => setRoundUnitDraft(e.target.value)}
-              className="w-full rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
-            >
-              <option value="1">切り上げなし（1円単位）</option>
-              <option value="10">10円単位で切り上げ（例: 4901円→4910円）</option>
-              <option value="100">100円単位で切り上げ（例: 4901円→5000円）</option>
-              <option value="1000">1000円単位で切り上げ（例: 4901円→5000円）</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">歩合の計算方式</label>
-            <select
-              value={commissionSchemeDraft}
-              onChange={(e) => setCommissionSchemeDraft(e.target.value as CommissionScheme)}
-              className="w-full rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
-            >
-              <option value="simple">売上の一律%（シンプル）</option>
-              <option value="drink_back">売上バック＋ドリンクバック</option>
-            </select>
-            <p className="text-xs text-gray-500 mt-1">
-              {commissionSchemeDraft === "drink_back"
-                ? "（担当伝票の売上 − キャストドリンク代）× 歩合率 ＋ キャストドリンク数 × ドリンクバック単価"
-                : "担当した伝票の売上（実会計額）に、そのまま歩合率を掛けます"}
-            </p>
-          </div>
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">歩合の計算に使う金額の基準</label>
-            <select
-              value={commissionTaxBasisDraft}
-              onChange={(e) => setCommissionTaxBasisDraft(e.target.value as CommissionTaxBasis)}
-              className="w-full rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
-            >
-              <option value="with_tax">消費税込みの金額（実際の会計額ベース）</option>
-              <option value="pre_tax">消費税抜きの小計</option>
-            </select>
-            <p className="text-xs text-gray-500 mt-1">
-              {commissionTaxBasisDraft === "pre_tax"
-                ? "レジの100円切り上げは反映されません（税抜の小計そのものが対象のため）"
-                : "1人で丸ごと担当した伝票は、レジで実際に切り上げられた金額まで含めて歩合の対象になります"}
-            </p>
-          </div>
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">
-              {commissionSchemeDraft === "drink_back" ? "売上バック率（%）" : "歩合率（%）"}
-            </label>
-            <input
-              value={commissionRateDraft}
-              onChange={(e) => setCommissionRateDraft(e.target.value)}
-              inputMode="numeric"
-              className="w-24 rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
-            />
-          </div>
-          {commissionSchemeDraft === "drink_back" && (
+      <SettingsSection icon={<GearSectionIcon />} title="店舗設定">
+        <div className="space-y-2">
+          <SubSection title="基本（店舗名・税・営業日・釣り銭）">
             <div>
-              <label className="block text-xs text-gray-400 mb-1">ドリンクバック単価（1杯あたり・円）</label>
+              <label className="block text-xs text-gray-400 mb-1">店舗名</label>
               <input
-                value={drinkBackAmountDraft}
-                onChange={(e) => setDrinkBackAmountDraft(e.target.value)}
+                value={storeNameDraft}
+                onChange={(e) => setStoreNameDraft(e.target.value)}
+                className="w-full rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">消費税率（%）</label>
+              <input
+                value={taxRateDraft}
+                onChange={(e) => setTaxRateDraft(e.target.value)}
                 inputMode="numeric"
-                placeholder={String(DEFAULT_DRINK_BACK_AMOUNT)}
+                className="w-24 rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">会計金額の端数処理（会計・売上・歩合すべてに反映されます）</label>
+              <select
+                value={roundUnitDraft}
+                onChange={(e) => setRoundUnitDraft(e.target.value)}
+                className="w-full rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
+              >
+                <option value="1">切り上げなし（1円単位）</option>
+                <option value="10">10円単位で切り上げ（例: 4901円→4910円）</option>
+                <option value="100">100円単位で切り上げ（例: 4901円→5000円）</option>
+                <option value="1000">1000円単位で切り上げ（例: 4901円→5000円）</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">
+                営業日の切り替え時刻（この時刻より前は前日の営業として記録されます）
+              </label>
+              <select
+                value={cutoffHourDraft}
+                onChange={(e) => setCutoffHourDraft(e.target.value)}
+                className="w-24 rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
+              >
+                {CUTOFF_HOUR_OPTIONS.map((h) => (
+                  <option key={h} value={h}>
+                    {h}時
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">
+                給与の支払いサイクル（オーナー専用ページの給与明細作成で使う対象期間の単位）
+              </label>
+              <select
+                value={payCycleDraft}
+                onChange={(e) => setPayCycleDraft(e.target.value as PayCycle)}
+                className="w-full rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
+              >
+                <option value="monthly">月払い</option>
+                <option value="semimonthly">半月払い（1〜15日／16〜末日）</option>
+                <option value="weekly">週払い</option>
+                <option value="daily">日払い</option>
+              </select>
+              {payCycleDraft === "semimonthly" && (
+                <div className="text-xs text-gray-500 mt-1">
+                  月間スライド歩合（担当客の指名スライド歩合）のスタッフは、このスタッフだけ暦月1か月分でまとめて計算されます
+                </div>
+              )}
+            </div>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">
+                釣り銭元金（営業終了後に金庫に残す固定額）
+              </label>
+              <input
+                value={cashFloatDraft}
+                onChange={(e) => setCashFloatDraft(e.target.value)}
+                inputMode="numeric"
                 className="w-28 rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
               />
             </div>
-          )}
-          {storeMode === "club" && (
+          </SubSection>
+          <SubSection title="歩合・給与の計算">
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">歩合の計算方式</label>
+              <select
+                value={commissionSchemeDraft}
+                onChange={(e) => setCommissionSchemeDraft(e.target.value as CommissionScheme)}
+                className="w-full rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
+              >
+                <option value="simple">売上の一律%（シンプル）</option>
+                <option value="drink_back">売上バック＋ドリンクバック</option>
+              </select>
+              <p className="text-xs text-gray-500 mt-1">
+                {commissionSchemeDraft === "drink_back"
+                  ? "（担当伝票の売上 − キャストドリンク代）× 歩合率 ＋ キャストドリンク数 × ドリンクバック単価"
+                  : "担当した伝票の売上（実会計額）に、そのまま歩合率を掛けます"}
+              </p>
+            </div>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">歩合の計算に使う金額の基準</label>
+              <select
+                value={commissionTaxBasisDraft}
+                onChange={(e) => setCommissionTaxBasisDraft(e.target.value as CommissionTaxBasis)}
+                className="w-full rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
+              >
+                <option value="with_tax">消費税込みの金額（実際の会計額ベース）</option>
+                <option value="pre_tax">消費税抜きの小計</option>
+              </select>
+              <p className="text-xs text-gray-500 mt-1">
+                {commissionTaxBasisDraft === "pre_tax"
+                  ? "レジの100円切り上げは反映されません（税抜の小計そのものが対象のため）"
+                  : "1人で丸ごと担当した伝票は、レジで実際に切り上げられた金額まで含めて歩合の対象になります"}
+              </p>
+            </div>
             <div>
               <label className="block text-xs text-gray-400 mb-1">
-                スライド歩合ティア（月間個人売上に応じた歩合率。該当する最大の閾値の率が1つだけ適用されます）
+                {commissionSchemeDraft === "drink_back" ? "売上バック率（%）" : "歩合率（%）"}
               </label>
-              <div className="space-y-1.5">
-                {slideScaleTiersDraft.map((t, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <span className="text-xs text-gray-500 shrink-0">¥</span>
-                    <input
-                      value={t.minAmount}
-                      onChange={(e) =>
-                        setSlideScaleTiersDraft((rows) =>
-                          rows.map((r, ri) => (ri === i ? { ...r, minAmount: e.target.value } : r))
-                        )
-                      }
-                      inputMode="numeric"
-                      placeholder="以上の閾値"
-                      className="w-28 rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
-                    />
-                    <span className="text-xs text-gray-500 shrink-0">→</span>
-                    <input
-                      value={t.rate}
-                      onChange={(e) =>
-                        setSlideScaleTiersDraft((rows) =>
-                          rows.map((r, ri) => (ri === i ? { ...r, rate: e.target.value } : r))
-                        )
-                      }
-                      inputMode="numeric"
-                      placeholder="率(%)"
-                      className="w-20 rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
-                    />
-                    <span className="text-xs text-gray-500 shrink-0">%</span>
-                    <button
-                      type="button"
-                      onClick={() => setSlideScaleTiersDraft((rows) => rows.filter((_, ri) => ri !== i))}
-                      className="text-rose text-xs shrink-0"
-                    >
-                      削除
-                    </button>
-                  </div>
+              <input
+                value={commissionRateDraft}
+                onChange={(e) => setCommissionRateDraft(e.target.value)}
+                inputMode="numeric"
+                className="w-24 rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
+              />
+            </div>
+            {commissionSchemeDraft === "drink_back" && (
+              <div>
+                <label className="block text-xs text-gray-400 mb-1">ドリンクバック単価（1杯あたり・円）</label>
+                <input
+                  value={drinkBackAmountDraft}
+                  onChange={(e) => setDrinkBackAmountDraft(e.target.value)}
+                  inputMode="numeric"
+                  placeholder={String(DEFAULT_DRINK_BACK_AMOUNT)}
+                  className="w-28 rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
+                />
+              </div>
+            )}
+            {storeMode === "club" && (
+              <div>
+                <label className="block text-xs text-gray-400 mb-1">
+                  スライド歩合ティア（月間個人売上に応じた歩合率。該当する最大の閾値の率が1つだけ適用されます）
+                </label>
+                <div className="space-y-1.5">
+                  {slideScaleTiersDraft.map((t, i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <span className="text-xs text-gray-500 shrink-0">¥</span>
+                      <input
+                        value={t.minAmount}
+                        onChange={(e) =>
+                          setSlideScaleTiersDraft((rows) =>
+                            rows.map((r, ri) => (ri === i ? { ...r, minAmount: e.target.value } : r))
+                          )
+                        }
+                        inputMode="numeric"
+                        placeholder="以上の閾値"
+                        className="w-28 rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
+                      />
+                      <span className="text-xs text-gray-500 shrink-0">→</span>
+                      <input
+                        value={t.rate}
+                        onChange={(e) =>
+                          setSlideScaleTiersDraft((rows) =>
+                            rows.map((r, ri) => (ri === i ? { ...r, rate: e.target.value } : r))
+                          )
+                        }
+                        inputMode="numeric"
+                        placeholder="率(%)"
+                        className="w-20 rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
+                      />
+                      <span className="text-xs text-gray-500 shrink-0">%</span>
+                      <button
+                        type="button"
+                        onClick={() => setSlideScaleTiersDraft((rows) => rows.filter((_, ri) => ri !== i))}
+                        className="text-rose text-xs shrink-0"
+                      >
+                        削除
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setSlideScaleTiersDraft((rows) => [...rows, { minAmount: "", rate: "" }])}
+                    className="rounded-md px-3 py-1.5 text-xs border border-dashed border-gold text-gold"
+                  >
+                    ＋ ティアを追加
+                  </button>
+                </div>
+              </div>
+            )}
+            {storeModeDraft === "club" && renderSnackSettingsPanel()}
+          </SubSection>
+          <SubSection title="見た目（色・テーマ）">
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">ブランドカラー（アプリ内の強調色）</label>
+              <div className="flex items-center gap-2.5 mb-2.5">
+                {ACCENT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() => setAccentColorDraft(preset.hex)}
+                    aria-label={preset.name}
+                    aria-pressed={accentColorDraft.toLowerCase() === preset.hex.toLowerCase()}
+                    className={`w-8 h-8 rounded-full border-2 transition-transform ${
+                      accentColorDraft.toLowerCase() === preset.hex.toLowerCase()
+                        ? "border-white/85 scale-110"
+                        : "border-transparent"
+                    }`}
+                    style={{ background: preset.hex }}
+                  />
                 ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={accentColorDraft}
+                  onChange={(e) => setAccentColorDraft(e.target.value)}
+                  className="w-10 h-9 rounded-md bg-bg2 border border-line p-0.5 cursor-pointer"
+                />
+                <span className="text-xs text-gray-400 font-mono">{accentColorDraft}</span>
+                <span className="text-xs text-gray-500">（自由に色を指定することもできます）</span>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">画面テーマ</label>
+              <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setSlideScaleTiersDraft((rows) => [...rows, { minAmount: "", rate: "" }])}
-                  className="rounded-md px-3 py-1.5 text-xs border border-dashed border-gold text-gold"
+                  onClick={() => setThemeDraft("dark")}
+                  className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
+                    themeDraft === "dark" ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
+                  }`}
                 >
-                  ＋ ティアを追加
+                  🌙 ダーク
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setThemeDraft("light")}
+                  className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
+                    themeDraft === "light" ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
+                  }`}
+                >
+                  ☀️ ライト（白背景）
                 </button>
               </div>
             </div>
-          )}
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">
-              営業日の切り替え時刻（この時刻より前は前日の営業として記録されます）
-            </label>
-            <select
-              value={cutoffHourDraft}
-              onChange={(e) => setCutoffHourDraft(e.target.value)}
-              className="w-24 rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
-            >
-              {CUTOFF_HOUR_OPTIONS.map((h) => (
-                <option key={h} value={h}>
-                  {h}時
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">
-              給与の支払いサイクル（オーナー専用ページの給与明細作成で使う対象期間の単位）
-            </label>
-            <select
-              value={payCycleDraft}
-              onChange={(e) => setPayCycleDraft(e.target.value as PayCycle)}
-              className="w-full rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
-            >
-              <option value="monthly">月払い</option>
-              <option value="semimonthly">半月払い（1〜15日／16〜末日）</option>
-              <option value="weekly">週払い</option>
-              <option value="daily">日払い</option>
-            </select>
-            {payCycleDraft === "semimonthly" && (
-              <div className="text-xs text-gray-500 mt-1">
-                月間スライド歩合（担当客の指名スライド歩合）のスタッフは、このスタッフだけ暦月1か月分でまとめて計算されます
-              </div>
-            )}
-          </div>
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">
-              釣り銭元金（営業終了後に金庫に残す固定額）
-            </label>
-            <input
-              value={cashFloatDraft}
-              onChange={(e) => setCashFloatDraft(e.target.value)}
-              inputMode="numeric"
-              className="w-28 rounded-md bg-bg2 border border-line px-2 py-1.5 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">ブランドカラー（アプリ内の強調色）</label>
-            <div className="flex items-center gap-2.5 mb-2.5">
-              {ACCENT_PRESETS.map((preset) => (
+          </SubSection>
+          <SubSection title="運用・伝票・会計">
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">運用モード</label>
+              <div className="flex gap-2">
                 <button
-                  key={preset.name}
                   type="button"
-                  onClick={() => setAccentColorDraft(preset.hex)}
-                  aria-label={preset.name}
-                  aria-pressed={accentColorDraft.toLowerCase() === preset.hex.toLowerCase()}
-                  className={`w-8 h-8 rounded-full border-2 transition-transform ${
-                    accentColorDraft.toLowerCase() === preset.hex.toLowerCase()
-                      ? "border-white/85 scale-110"
-                      : "border-transparent"
+                  onClick={() => setStoreModeDraft("bar")}
+                  className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
+                    storeModeDraft === "bar" ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
                   }`}
-                  style={{ background: preset.hex }}
-                />
-              ))}
+                >
+                  🍸 バー
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStoreModeDraft("club")}
+                  className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
+                    storeModeDraft === "club" ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
+                  }`}
+                >
+                  🥂 クラブ
+                </button>
+              </div>
+              <div className="text-xs text-gray-500 mt-1">
+                「クラブ」にすると、伝票作成時に登録済みの顧客を選ぶことが必須になり、下のタブに「顧客」が表示されます。
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="color"
-                value={accentColorDraft}
-                onChange={(e) => setAccentColorDraft(e.target.value)}
-                className="w-10 h-9 rounded-md bg-bg2 border border-line p-0.5 cursor-pointer"
-              />
-              <span className="text-xs text-gray-400 font-mono">{accentColorDraft}</span>
-              <span className="text-xs text-gray-500">（自由に色を指定することもできます）</span>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">
+                現金以外に受け付ける決済方法（会計時にボタンとして表示されます）
+              </label>
+              <div className="flex gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setAcceptsCardDraft((v) => !v)}
+                  aria-pressed={acceptsCardDraft}
+                  className={`rounded-md border px-3 py-1.5 text-sm ${
+                    acceptsCardDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
+                  }`}
+                >
+                  💳 カード
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAcceptsPaypayDraft((v) => !v)}
+                  aria-pressed={acceptsPaypayDraft}
+                  className={`rounded-md border px-3 py-1.5 text-sm ${
+                    acceptsPaypayDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
+                  }`}
+                >
+                  📱 PayPay
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAcceptsOtherEpaymentDraft((v) => !v)}
+                  aria-pressed={acceptsOtherEpaymentDraft}
+                  className={`rounded-md border px-3 py-1.5 text-sm ${
+                    acceptsOtherEpaymentDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
+                  }`}
+                >
+                  🔷 その他電子決済
+                </button>
+              </div>
+              <div className="text-xs text-gray-500 mt-1">
+                2つ以上選ぶと、会計時にどれで支払われたか選ぶ画面が出ます。1つだけならそのまま会計されます。
+              </div>
             </div>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">
+                伝票作成時に、同じ名前の過去の伝票を検索表示する
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEnableNameSearchDraft(true)}
+                  className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
+                    enableNameSearchDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
+                  }`}
+                >
+                  ON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEnableNameSearchDraft(false)}
+                  className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
+                    !enableNameSearchDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
+                  }`}
+                >
+                  OFF
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">伝票の名前欄の入力方法</label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNameInputModeDraft("keyboard")}
+                  className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
+                    nameInputModeDraft === "keyboard" ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
+                  }`}
+                >
+                  キーボード入力
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNameInputModeDraft("kana_keypad")}
+                  className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
+                    nameInputModeDraft === "kana_keypad"
+                      ? "border-gold text-gold bg-gold/10"
+                      : "border-line text-gray-400"
+                  }`}
+                >
+                  カタカナボタン
+                </button>
+              </div>
+              <div className="text-xs text-gray-500 mt-1">
+                「カタカナボタン」を選ぶと、キーボードの代わりに行→文字の2タップで打てるカタカナ専用ボタンが出ます。
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">集計タブの「気づき」</label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowInsightsDraft(true)}
+                  className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
+                    showInsightsDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
+                  }`}
+                >
+                  ON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowInsightsDraft(false)}
+                  className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
+                    !showInsightsDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
+                  }`}
+                >
+                  OFF
+                </button>
+              </div>
+            </div>
+          </SubSection>
+          <div className="pt-2">
+            <button
+              onClick={saveStoreSettings}
+              disabled={savingStoreSettings}
+              className="rounded-md bg-gold text-bg px-3 py-1.5 text-sm font-bold disabled:opacity-50"
+            >
+              {savingStoreSettings ? "保存中..." : "保存する"}
+            </button>
           </div>
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">運用モード</label>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setStoreModeDraft("bar")}
-                className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
-                  storeModeDraft === "bar" ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
-                }`}
-              >
-                🍸 バー
-              </button>
-              <button
-                type="button"
-                onClick={() => setStoreModeDraft("club")}
-                className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
-                  storeModeDraft === "club" ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
-                }`}
-              >
-                🥂 クラブ
-              </button>
-            </div>
-            <div className="text-xs text-gray-500 mt-1">
-              「クラブ」にすると、伝票作成時に登録済みの顧客を選ぶことが必須になり、下のタブに「顧客」が表示されます。
-            </div>
-          </div>
-          {storeModeDraft === "club" && renderSnackSettingsPanel()}
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">画面テーマ</label>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setThemeDraft("dark")}
-                className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
-                  themeDraft === "dark" ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
-                }`}
-              >
-                🌙 ダーク
-              </button>
-              <button
-                type="button"
-                onClick={() => setThemeDraft("light")}
-                className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
-                  themeDraft === "light" ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
-                }`}
-              >
-                ☀️ ライト（白背景）
-              </button>
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">
-              現金以外に受け付ける決済方法（会計時にボタンとして表示されます）
-            </label>
-            <div className="flex gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setAcceptsCardDraft((v) => !v)}
-                aria-pressed={acceptsCardDraft}
-                className={`rounded-md border px-3 py-1.5 text-sm ${
-                  acceptsCardDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
-                }`}
-              >
-                💳 カード
-              </button>
-              <button
-                type="button"
-                onClick={() => setAcceptsPaypayDraft((v) => !v)}
-                aria-pressed={acceptsPaypayDraft}
-                className={`rounded-md border px-3 py-1.5 text-sm ${
-                  acceptsPaypayDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
-                }`}
-              >
-                📱 PayPay
-              </button>
-              <button
-                type="button"
-                onClick={() => setAcceptsOtherEpaymentDraft((v) => !v)}
-                aria-pressed={acceptsOtherEpaymentDraft}
-                className={`rounded-md border px-3 py-1.5 text-sm ${
-                  acceptsOtherEpaymentDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
-                }`}
-              >
-                🔷 その他電子決済
-              </button>
-            </div>
-            <div className="text-xs text-gray-500 mt-1">
-              2つ以上選ぶと、会計時にどれで支払われたか選ぶ画面が出ます。1つだけならそのまま会計されます。
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">
-              伝票作成時に、同じ名前の過去の伝票を検索表示する
-            </label>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setEnableNameSearchDraft(true)}
-                className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
-                  enableNameSearchDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
-                }`}
-              >
-                ON
-              </button>
-              <button
-                type="button"
-                onClick={() => setEnableNameSearchDraft(false)}
-                className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
-                  !enableNameSearchDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
-                }`}
-              >
-                OFF
-              </button>
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">伝票の名前欄の入力方法</label>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setNameInputModeDraft("keyboard")}
-                className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
-                  nameInputModeDraft === "keyboard" ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
-                }`}
-              >
-                キーボード入力
-              </button>
-              <button
-                type="button"
-                onClick={() => setNameInputModeDraft("kana_keypad")}
-                className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
-                  nameInputModeDraft === "kana_keypad"
-                    ? "border-gold text-gold bg-gold/10"
-                    : "border-line text-gray-400"
-                }`}
-              >
-                カタカナボタン
-              </button>
-            </div>
-            <div className="text-xs text-gray-500 mt-1">
-              「カタカナボタン」を選ぶと、キーボードの代わりに行→文字の2タップで打てるカタカナ専用ボタンが出ます。
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">集計タブの「気づき」</label>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setShowInsightsDraft(true)}
-                className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
-                  showInsightsDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
-                }`}
-              >
-                ON
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowInsightsDraft(false)}
-                className={`flex-1 rounded-md border px-3 py-1.5 text-sm ${
-                  !showInsightsDraft ? "border-gold text-gold bg-gold/10" : "border-line text-gray-400"
-                }`}
-              >
-                OFF
-              </button>
-            </div>
-          </div>
-          <button
-            onClick={saveStoreSettings}
-            disabled={savingStoreSettings}
-            className="rounded-md bg-gold text-bg px-3 py-1.5 text-sm font-bold disabled:opacity-50"
-          >
-            {savingStoreSettings ? "保存中..." : "保存する"}
-          </button>
         </div>
-      </div>
+      </SettingsSection>
 
-      <div className="rounded-xl border border-line p-4">
-        <SectionHeader icon={<DocumentSectionIcon />}>LINE報告レポートのひな形</SectionHeader>
+      <SettingsSection icon={<DocumentSectionIcon />} title="LINE報告レポートのひな形">
         <div className="rounded-xl border border-line bg-elevated p-3 space-y-2">
           <div className="text-xs text-gray-500">
             集計タブの「報告レポート」ボタンで生成される文章のひな形です。{"{{sales}}"}
@@ -2186,10 +2268,9 @@ export default function SettingsPage() {
             </button>
           </div>
         </div>
-      </div>
+      </SettingsSection>
 
-      <div className="rounded-xl border border-line p-4">
-        <SectionHeader icon={<CupSectionIcon />}>メニュー管理</SectionHeader>
+      <SettingsSection icon={<CupSectionIcon />} title="メニュー管理">
         <div className="rounded-xl border border-line bg-elevated divide-y divide-line mb-2">
           {menu.length === 0 && (
             <div className="text-sm text-gray-500 text-center py-6">メニューが未登録です</div>
@@ -2359,10 +2440,9 @@ export default function SettingsPage() {
         <div className="text-xs text-gray-500 mt-1">
           カテゴリを入れると伝票画面でタブ分けされ、商品を探しやすくなります（空欄は「{UNCATEGORIZED_LABEL}」扱い）。「コース分」は飲み放題など時間制メニュー用です。設定すると、伝票タブでこのメニューをタップした瞬間に伝票へタイマーがセットされます
         </div>
-      </div>
+      </SettingsSection>
 
-      <div className="rounded-xl border border-line p-4">
-        <SectionHeader icon={<PeopleSectionIcon />}>スタッフ管理</SectionHeader>
+      <SettingsSection icon={<PeopleSectionIcon />} title="スタッフ管理">
         <div className="mb-3 rounded-xl border border-gold/40 bg-gold/5 p-3 space-y-2">
           <div className="text-sm font-bold text-gold">出勤・退勤の打刻ページ</div>
           <div className="text-xs text-gray-400 leading-relaxed">
@@ -2462,10 +2542,9 @@ export default function SettingsPage() {
             ＋ 追加
           </button>
         </div>
-      </div>
+      </SettingsSection>
 
-      <div className="rounded-xl border border-line p-4">
-        <SectionHeader icon={<ListSectionIcon />}>伝票ログ（作成・削除の履歴）</SectionHeader>
+      <SettingsSection icon={<ListSectionIcon />} title="伝票ログ（作成・削除の履歴）">
         {tabLogs.length === 0 ? (
           <div className="rounded-xl border border-line bg-elevated text-sm text-gray-500 text-center py-6">
             まだ記録がありません
@@ -2514,10 +2593,9 @@ export default function SettingsPage() {
         <div className="text-xs text-gray-500 mt-1">
           削除は元に戻せないため、会計前後にかかわらず削除時点の点数・金額を記録しています（直近100件まで表示）
         </div>
-      </div>
+      </SettingsSection>
 
-      <div className="rounded-xl border border-line p-4">
-        <SectionHeader icon={<LockSectionIcon />}>オーナー専用：店舗情報</SectionHeader>
+      <SettingsSection icon={<LockSectionIcon />} title="オーナー専用：店舗情報">
         {!ownerUnlocked ? (
           <button
             onClick={openOwnerLock}
@@ -2658,7 +2736,7 @@ export default function SettingsPage() {
             </div>
           </div>
         )}
-      </div>
+      </SettingsSection>
 
       {showOwnerLock && (
         <div
