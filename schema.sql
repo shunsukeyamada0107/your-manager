@@ -38,6 +38,7 @@ create table stores (
   enable_name_search        boolean not null default true,  -- 伝票を作る画面で、同じ名前の過去の伝票を検索表示するか
   name_input_mode           text not null default 'keyboard' check (name_input_mode in ('keyboard','kana_keypad')), -- 伝票の名前欄の入力方法（keyboard=通常のキーボード、kana_keypad=カタカナ専用ボタン）
   store_mode                text not null default 'bar' check (store_mode in ('bar','club')), -- 店舗の運用モード（bar=通常のバー運用、club=クラブモード。伝票作成前に顧客の事前登録を必須にする等の挙動を切り替える）
+  clock_token               text unique, -- キャストが自分で出勤・退勤を押す打刻ページ（/clock/<token>）のURL用の推測できない文字列。null=打刻ページなし
   snack_pay_settings        jsonb not null default '{}'::jsonb, -- クラブモードの給与計算方法と設定（method=1:通常、2:指名売上の段階バック。売上バックの段階率・酒代/同伴代の差し引き・ボトルバック率・指名料バック・名刺代・控除率）。未設定の項目はアプリ側の既定値を使う
   organization_id           uuid references organizations(id) on delete set null, -- 複数店舗を運営する組織に属する場合
   owner_pin                 text, -- 設定タブの「オーナー専用」情報を開くための暗証番号。ログインアカウントは店舗で共有するため別途用意（DB上は平文。閲覧はRLSで店舗メンバーのみに制限されるが、あくまで同じ端末を使うスタッフからオーナー情報を隠すためのUI上のロックであり、暗号強度のセキュリティではない）
@@ -86,6 +87,9 @@ create table staff (
   store_id            uuid not null references stores(id) on delete cascade,
   name                text not null,
   hourly_wage         numeric,           -- null = 時給未設定
+  clock_pin           text check (clock_pin is null or clock_pin ~ '^[0-9]{4}$'), -- 打刻ページで使う4桁の暗証番号。null=打刻ページに出さない（owner_pinと同じく、同じ店舗の画面から見えるUI上の鍵）
+  clock_pin_failed    integer not null default 0, -- 暗証番号を続けて間違えた回数（5回でしばらく押せなくする）
+  clock_locked_until  timestamptz,       -- この時刻まで打刻ページで押せない（暗証番号の連続ミス）
   active              boolean not null default true,
   commission_eligible boolean not null default true, -- false = 歩合の対象外（伝票を担当してもその分は歩合計算に含めない）
   base_salary         numeric,           -- 基本給（月給制の場合）。設定タブの「オーナー専用」ページの参照情報のみで、歩合・時給の自動計算には含めない
@@ -268,7 +272,9 @@ create table attendance (
   clock_in       timestamptz not null,
   clock_out      timestamptz,
   wage_snapshot  numeric,  -- 出勤時点の時給を記録（後で時給を変更しても過去分は変わらない）
-  daily_pay      numeric check (daily_pay >= 0) -- その日に日払いで渡した額（給料の前渡し。給与明細・集計の人件費から差し引く）。null=日払いなし
+  daily_pay      numeric check (daily_pay >= 0), -- その日に日払いで渡した額（給料の前渡し。給与明細・集計の人件費から差し引く）。null=日払いなし
+  clock_in_raw   timestamptz, -- 打刻ページで実際に出勤を押した時刻（clock_inは30分単位に切り上げた時刻）。お店で入れた分はnull
+  clock_out_raw  timestamptz  -- 打刻ページで実際に退勤を押した時刻（clock_outは30分単位に切り捨てた時刻）
 );
 
 -- ------------------------------------------------------------

@@ -170,6 +170,10 @@ export default function SettingsPage() {
   } = useStore();
   const [menu, setMenu] = useState<MenuItem[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
+  // キャストが自分で出勤・退勤を押すページ（お店ごとのURL）と、スタッフごとの4桁の暗証番号
+  const [clockToken, setClockToken] = useState<string | null>(null);
+  const [clockMsg, setClockMsg] = useState<string | null>(null);
+  const [clockPinDrafts, setClockPinDrafts] = useState<Record<string, string>>({});
 
   // スタッフの「担当客を丸ごと自分の歩合にする」設定（固定歩合／月間スライド歩合）
   const [primaryCustomerOpenIds, setPrimaryCustomerOpenIds] = useState<Set<string>>(new Set());
@@ -449,6 +453,21 @@ export default function SettingsPage() {
       });
   }, [storeId, storeMode]);
 
+  // 打刻ページのURL（列が無い環境でも他の画面に影響しないよう別クエリにする）
+  useEffect(() => {
+    if (!storeId) return;
+    supabase
+      .from("stores")
+      .select("clock_token")
+      .eq("id", storeId)
+      .maybeSingle()
+      .then(({ data }) => setClockToken((data as { clock_token?: string | null } | null)?.clock_token ?? null));
+  }, [storeId]);
+
+  useEffect(() => {
+    setClockPinDrafts(Object.fromEntries(staff.map((s) => [s.id, s.clock_pin ?? ""])));
+  }, [staff]);
+
   async function addMenuItem() {
     if (!storeId || !menuName.trim() || !menuPrice.trim()) return;
     const nextSortOrder = menu.reduce((max, m) => Math.max(max, m.sort_order), 0) + 1;
@@ -522,6 +541,35 @@ export default function SettingsPage() {
     ]);
     setReorderingId(null);
     loadData();
+  }
+
+  async function saveClockPin(s: Staff) {
+    const raw = (clockPinDrafts[s.id] ?? "").trim();
+    if (raw !== "" && !/^[0-9]{4}$/.test(raw)) {
+      setClockMsg(`${s.name}さんの暗証番号は4桁の数字で入れてください。`);
+      return;
+    }
+    const { error } = await supabase
+      .from("staff")
+      .update({ clock_pin: raw === "" ? null : raw, clock_pin_failed: 0, clock_locked_until: null })
+      .eq("id", s.id);
+    setClockMsg(error ? "暗証番号を保存できませんでした。もう一度お試しください。" : `${s.name}さんの暗証番号を保存しました。`);
+    loadData();
+  }
+
+  async function createClockToken() {
+    if (!storeId) return;
+    if (clockToken && !confirm("URLを作り直すと、今のURLは使えなくなります。作り直しますか？")) return;
+    const bytes = new Uint8Array(18);
+    crypto.getRandomValues(bytes);
+    const token = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    const { error } = await supabase.from("stores").update({ clock_token: token }).eq("id", storeId);
+    if (error) {
+      setClockMsg("URLを作れませんでした。オーナーのアカウントでログインしているか確認してください。");
+      return;
+    }
+    setClockToken(token);
+    setClockMsg("打刻ページのURLを作りました。");
   }
 
   async function saveWage(staffId: string) {
@@ -1192,6 +1240,27 @@ export default function SettingsPage() {
           <button onClick={() => removeStaff(s.id)} className="text-rose text-xs shrink-0">
             削除
           </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label className="text-xs text-gray-500 shrink-0">打刻の暗証番号</label>
+          <input
+            value={clockPinDrafts[s.id] ?? ""}
+            onChange={(e) =>
+              setClockPinDrafts((d) => ({ ...d, [s.id]: e.target.value.replace(/[^0-9]/g, "").slice(0, 4) }))
+            }
+            placeholder="4桁"
+            inputMode="numeric"
+            className="w-20 rounded-md bg-bg2 border border-line px-2 py-1 text-xs tracking-widest"
+          />
+          <button
+            onClick={() => saveClockPin(s)}
+            disabled={(clockPinDrafts[s.id] ?? "") === (s.clock_pin ?? "")}
+            className="text-xs rounded-md border border-line px-2 py-1 text-gray-300 disabled:opacity-40 shrink-0"
+          >
+            保存
+          </button>
+          <span className="text-xs text-gray-500">{s.clock_pin ? "打刻ページに表示" : "未設定（打刻ページに出ません）"}</span>
         </div>
 
         {s.commission_eligible && s.commission_basis !== "total_sales" && (
@@ -2294,6 +2363,50 @@ export default function SettingsPage() {
 
       <div className="rounded-xl border border-line p-4">
         <SectionHeader icon={<PeopleSectionIcon />}>スタッフ管理</SectionHeader>
+        <div className="mb-3 rounded-xl border border-gold/40 bg-gold/5 p-3 space-y-2">
+          <div className="text-sm font-bold text-gold">出勤・退勤の打刻ページ</div>
+          <div className="text-xs text-gray-400 leading-relaxed">
+            キャストが自分のスマホで、名前 → 4桁の暗証番号 → 出勤／退勤を押すページです。押した時間は経費タブの出退勤に入ります（出勤は30分単位で切り上げ、退勤は切り捨て）。暗証番号を決めたスタッフだけが表示されます。
+          </div>
+          {clockToken ? (
+            <>
+              <div className="rounded-md bg-bg2 border border-line px-2 py-1.5 text-xs break-all select-all">
+                {typeof window !== "undefined" ? window.location.origin : ""}/clock/{clockToken}
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(`${window.location.origin}/clock/${clockToken}`);
+                      setClockMsg("URLをコピーしました。キャストさんに送ってください。");
+                    } catch {
+                      setClockMsg("コピーできませんでした。URLを長押ししてコピーしてください。");
+                    }
+                  }}
+                  className="text-xs rounded-md border border-gold text-gold px-3 py-1.5"
+                >
+                  URLをコピー
+                </button>
+                <a
+                  href={`/clock/${clockToken}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs rounded-md border border-line text-gray-300 px-3 py-1.5"
+                >
+                  開いてみる
+                </a>
+                <button onClick={createClockToken} className="text-xs rounded-md border border-line text-gray-500 px-3 py-1.5">
+                  URLを作り直す
+                </button>
+              </div>
+            </>
+          ) : (
+            <button onClick={createClockToken} className="text-xs rounded-md border border-gold text-gold px-3 py-1.5">
+              打刻ページのURLを作る
+            </button>
+          )}
+          {clockMsg && <div className="text-xs text-gray-300">{clockMsg}</div>}
+        </div>
         {staff.length === 0 ? (
           <div className="rounded-xl border border-line bg-elevated">
             <div className="text-sm text-gray-500 text-center py-6">

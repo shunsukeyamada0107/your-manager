@@ -24,6 +24,7 @@ export type Staff = {
   primary_customer_guarantee_startup_rate: number | null; // 起算から一定月数だけ保証額に上乗せする率
   primary_customer_guarantee_startup_months: number | null; // 上記の上乗せが適用される月数
   companion_allowance_amount: number | null; // 同伴1回あたりの手当額（クラブモード用）。nullは手当なし
+  clock_pin?: string | null; // 打刻ページ（キャストが自分で出勤・退勤を押す）で使う4桁の暗証番号。null=打刻ページに出さない
 };
 
 export type Customer = {
@@ -173,6 +174,8 @@ export type Attendance = {
   clock_out: string | null;
   wage_snapshot: number | null;
   daily_pay?: number | null; // その日に日払いで渡した額（給料の前渡し。給与明細・集計の人件費から差し引く）。null=日払いなし
+  clock_in_raw?: string | null; // 打刻ページで実際に出勤を押した時刻（clock_inは30分単位に切り上げた時刻）。お店で入れた分はnull
+  clock_out_raw?: string | null; // 打刻ページで実際に退勤を押した時刻（clock_outは30分単位に切り捨てた時刻）
 };
 
 // 出退勤の記録から、スタッフごとの日払い済み合計を出す
