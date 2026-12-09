@@ -16,7 +16,13 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type StoreRow = { id: string; name: string; business_day_cutoff_hour: number | null };
+type StoreRow = {
+  id: string;
+  name: string;
+  business_day_cutoff_hour: number | null;
+  accent_color: string | null;
+  theme: string | null;
+};
 type StaffRow = Pick<
   Staff,
   "id" | "name" | "active" | "hourly_wage" | "special_wage" | "special_wage_days" | "special_wage_holiday"
@@ -29,7 +35,7 @@ async function findStore(token: string) {
   const admin = createAdminSupabaseClient();
   const { data } = await admin
     .from("stores")
-    .select("id, name, business_day_cutoff_hour")
+    .select("id, name, business_day_cutoff_hour, accent_color, theme")
     .eq("clock_token", token)
     .maybeSingle();
   return (data as StoreRow | null) ?? null;
@@ -52,16 +58,24 @@ export async function GET(_req: Request, { params }: { params: { token: string }
       .order("name"),
     admin
       .from("attendance")
-      .select("staff_id")
+      .select("staff_id, clock_in")
       .eq("store_id", store.id)
       .eq("business_date", today)
       .is("clock_out", null),
   ]);
-  const working = new Set((open ?? []).map((a) => a.staff_id));
+  const openIn = new Map((open ?? []).map((a) => [a.staff_id as string, a.clock_in as string]));
   return NextResponse.json({
     storeName: store.name,
     cutoffHour: cutoff,
-    staff: (staff ?? []).map((s) => ({ id: s.id, name: s.name, working: working.has(s.id) })),
+    // 打刻ページも設定タブのブランドカラー・明暗テーマに合わせる
+    accentColor: store.accent_color ?? "#DCA84E",
+    theme: store.theme === "light" ? "light" : "dark",
+    staff: (staff ?? []).map((s) => ({
+      id: s.id,
+      name: s.name,
+      working: openIn.has(s.id),
+      clockIn: openIn.get(s.id) ?? null,
+    })),
   });
 }
 

@@ -2,10 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatClockTime } from "@/lib/clock";
+import { THEME_PRESETS, type StoreTheme } from "@/lib/theme";
+import { hexToRgbTriplet } from "@/lib/types";
 
 // キャストが自分で押す出勤・退勤ページ（ログイン不要）。
 // 名前を選ぶ → 4桁の暗証番号 → 出勤／退勤 → 完了（3秒で最初に戻る）
-type StaffItem = { id: string; name: string; working: boolean };
+// 色は設定タブのブランドカラー・明暗テーマに合わせる
+type StaffItem = { id: string; name: string; working: boolean; clockIn: string | null };
 type Status = { name: string; working: boolean; clockIn: string | null; forgotDate: string | null };
 type Done = { done: "in" | "out"; name: string; pressedAt: string; countedAt: string; forgotDate?: string | null };
 
@@ -14,8 +17,8 @@ const WEEK = ["日", "月", "火", "水", "木", "金", "土"];
 function jstNow() {
   const d = new Date(Date.now() + 9 * 3600 * 1000);
   return {
-    time: `${d.getUTCHours()}:${String(d.getUTCMinutes()).padStart(2, "0")}`,
-    date: `${d.getUTCMonth() + 1}月${d.getUTCDate()}日（${WEEK[d.getUTCDay()]}）`,
+    hm: `${d.getUTCHours()}:${String(d.getUTCMinutes()).padStart(2, "0")}`,
+    date: `${d.getUTCMonth() + 1}月${d.getUTCDate()}日 ${WEEK[d.getUTCDay()]}曜日`,
   };
 }
 
@@ -30,10 +33,32 @@ function previewCounted(action: "in" | "out", clockIn: string | null): Date {
 
 const fmtDate = (ymd: string) => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
 
+function ThemeStyle({ accent, theme }: { accent: string; theme: StoreTheme }) {
+  const p = THEME_PRESETS[theme];
+  return (
+    <style>{`
+      :root {
+        --gold-rgb: ${hexToRgbTriplet(accent)};
+        --bg2-rgb: ${p.bg2};
+        --elevated-rgb: ${p.elevated};
+        --line-rgb: ${p.line};
+        --page-bg-rgb: ${p.pageBg};
+        --page-text-rgb: ${p.pageText};
+        --gray-200-rgb: ${p.gray200};
+        --gray-300-rgb: ${p.gray300};
+        --gray-400-rgb: ${p.gray400};
+        --gray-500-rgb: ${p.gray500};
+      }
+      body { background: rgb(var(--page-bg-rgb)); }
+    `}</style>
+  );
+}
+
 export default function ClockPage({ params }: { params: { token: string } }) {
   const api = `/api/clock/${encodeURIComponent(params.token)}`;
   const [storeName, setStoreName] = useState("");
   const [cutoff, setCutoff] = useState(6);
+  const [look, setLook] = useState<{ accent: string; theme: StoreTheme } | null>(null);
   const [staff, setStaff] = useState<StaffItem[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [now, setNow] = useState(jstNow());
@@ -55,6 +80,7 @@ export default function ClockPage({ params }: { params: { token: string } }) {
       }
       setStoreName(json.storeName);
       setCutoff(json.cutoffHour);
+      setLook({ accent: json.accentColor, theme: json.theme === "light" ? "light" : "dark" });
       setStaff(json.staff);
       setLoadError(null);
     } catch {
@@ -133,7 +159,12 @@ export default function ClockPage({ params }: { params: { token: string } }) {
       }
       setDone(json);
       // 一覧の「出勤中」をすぐ反映（再読み込みの結果を待たない）
-      setStaff((list) => list?.map((x) => (x.id === selected.id ? { ...x, working: action === "in" } : x)) ?? list);
+      setStaff(
+        (list) =>
+          list?.map((x) =>
+            x.id === selected.id ? { ...x, working: action === "in", clockIn: action === "in" ? json.countedAt : null } : x
+          ) ?? list
+      );
       backTimer.current = setTimeout(reset, 3000);
     } catch {
       setError("通信できませんでした。もう一度押してください。");
@@ -142,159 +173,171 @@ export default function ClockPage({ params }: { params: { token: string } }) {
     }
   }
 
+  const step = done ? "done" : selected && status ? "punch" : selected ? "pin" : "list";
+
   return (
-    <main className="min-h-screen flex justify-center px-4 py-6">
-      <div className="w-full max-w-sm space-y-4">
-        <div className="text-center">
-          <div className="text-sm text-gray-400">{storeName || "出勤・退勤"}</div>
-          <div className="text-4xl font-bold text-gold tabular-nums">{now.time}</div>
-          <div className="text-xs text-gray-500">{now.date}</div>
-        </div>
-
-        {loadError && (
-          <div className="rounded-xl border border-rose/50 bg-rose/10 p-4 text-sm text-rose text-center">{loadError}</div>
-        )}
-
-        {/* 4. 完了 */}
-        {done && (
-          <div className="rounded-xl border border-line bg-bg2 p-6 text-center space-y-3">
-            <div className="text-4xl text-good">✓</div>
-            <div className="text-lg font-bold">
-              {done.name}さん、{done.done === "in" ? "出勤しました" : "おつかれさまでした"}
-            </div>
-            <div className="text-sm text-gray-400 leading-relaxed">
-              押した時間 {formatClockTime(done.pressedAt, cutoff)}
-              <br />
-              給料は{" "}
-              <span className="text-gray-200 font-bold">{formatClockTime(done.countedAt, cutoff)}</span>{" "}
-              {done.done === "in" ? "から計算" : "まで計算"}
-            </div>
-            {done.forgotDate && (
-              <div className="text-xs text-warn">
-                {fmtDate(done.forgotDate)}の退勤が押されていません。お店に伝えてください。
-              </div>
-            )}
-            <div className="text-xs text-gray-500">間違えた時はお店に伝えてください</div>
-            <button onClick={reset} className="w-full rounded-md border border-line py-2 text-sm text-gray-300">
-              最初に戻る
-            </button>
+    <main className="min-h-screen flex justify-center">
+      {look && <ThemeStyle accent={look.accent} theme={look.theme} />}
+      <div className="w-full max-w-sm flex flex-col min-h-screen">
+        {/* 時計（どの画面でも上に出す） */}
+        <header className="px-6 pt-8 pb-6 border-b border-line">
+          <div className="flex items-baseline justify-between text-xs text-gray-500">
+            <span className="tracking-wide">{storeName}</span>
+            <span>{now.date}</span>
           </div>
-        )}
-
-        {/* 3. 出勤／退勤 */}
-        {!done && selected && status && (
-          <div className="rounded-xl border border-line bg-bg2 p-5 space-y-4">
-            <div className="text-center">
-              <div className="text-lg font-bold">{status.name}さん</div>
-              <div className="text-xs text-gray-400">
-                {status.working && status.clockIn
-                  ? `${formatClockTime(status.clockIn, cutoff)}から出勤中`
-                  : "まだ出勤していません"}
-              </div>
-            </div>
-            {status.forgotDate && !status.working && (
-              <div className="rounded-md bg-warn/10 border border-warn/40 p-2 text-xs text-warn">
-                {fmtDate(status.forgotDate)}の退勤が押されていません。お店に伝えてください（今日の出勤は押せます）。
-              </div>
-            )}
-            <button
-              onClick={() => punch(status.working ? "out" : "in")}
-              disabled={busy}
-              className={`w-full rounded-xl py-5 text-xl font-bold disabled:opacity-50 ${
-                status.working ? "border-2 border-gold text-gold" : "bg-gold text-bg"
-              }`}
-            >
-              {busy ? "記録中…" : status.working ? "退勤する" : "出勤する"}
-            </button>
-            <div className="rounded-md bg-elevated p-3 text-sm text-gray-400 leading-relaxed">
-              今 {now.time}
-              <br />
-              給料は{" "}
-              <span className="text-gray-200 font-bold">
-                {formatClockTime(previewCounted(status.working ? "out" : "in", status.clockIn), cutoff)}
-              </span>{" "}
-              {status.working ? "まで計算（30分単位で切り捨て）" : "から計算（30分単位で切り上げ）"}
-            </div>
-            {error && <p className="text-rose text-sm text-center">{error}</p>}
-            <button onClick={reset} className="w-full text-sm text-gray-500 py-1">
-              やめる
-            </button>
+          <div className="mt-3 text-[64px] leading-none font-light tabular-nums tracking-tight text-gray-200">
+            {now.hm}
           </div>
+        </header>
+
+        {loadError && <p className="px-6 py-6 text-sm text-rose">{loadError}</p>}
+
+        {/* 1. 名前を選ぶ */}
+        {step === "list" && staff && (
+          <section className="flex-1">
+            <h2 className="px-6 pt-5 pb-2 text-xs text-gray-500">名前を選んでください</h2>
+            {staff.length === 0 ? (
+              <p className="px-6 py-4 text-sm text-gray-400 leading-relaxed">
+                暗証番号が決まっているスタッフがいません。お店に確認してください。
+              </p>
+            ) : (
+              <ul className="border-t border-line">
+                {staff.map((s) => (
+                  <li key={s.id} className="border-b border-line">
+                    <button
+                      onClick={() => setSelected(s)}
+                      className="w-full flex items-center justify-between px-6 py-4 text-left active:bg-elevated"
+                    >
+                      <span className="text-lg text-gray-200">{s.name}</span>
+                      {s.working ? (
+                        <span className="text-sm text-gold tabular-nums">
+                          {s.clockIn ? `${formatClockTime(s.clockIn, cutoff)}〜 ` : ""}出勤中
+                        </span>
+                      ) : (
+                        <span className="text-gray-500">›</span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         )}
 
         {/* 2. 暗証番号 */}
-        {!done && selected && !status && (
-          <div className="rounded-xl border border-line bg-bg2 p-5 space-y-4">
-            <div className="text-center">
-              <div className="text-lg font-bold">{selected.name}さん</div>
-              <div className="text-xs text-gray-400">暗証番号（4桁）を入れてください</div>
+        {step === "pin" && selected && (
+          <section className="flex-1 flex flex-col">
+            <div className="px-6 pt-5 flex items-baseline justify-between">
+              <span className="text-lg text-gray-200">{selected.name}</span>
+              <button onClick={reset} className="text-sm text-gray-500">
+                戻る
+              </button>
             </div>
-            <div className="flex justify-center gap-4">
+            <p className="px-6 mt-1 text-xs text-gray-500">暗証番号 4桁</p>
+            <div className="flex justify-center gap-5 py-7">
               {[0, 1, 2, 3].map((i) => (
                 <span
                   key={i}
-                  className={`h-4 w-4 rounded-full border-2 ${i < pin.length ? "bg-gold border-gold" : "border-gray-500"}`}
+                  className={`h-3 w-3 rounded-full ${i < pin.length ? "bg-gold" : "border border-gray-500"}`}
                 />
               ))}
             </div>
-            {error && <p className="text-rose text-sm text-center">{error}</p>}
-            <div className="grid grid-cols-3 gap-2">
-              {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((k) => (
+            <p className="px-6 min-h-[1.25rem] text-sm text-rose text-center">{error}</p>
+            <div className="mt-auto grid grid-cols-3 border-t border-line">
+              {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del"].map((k, i) => (
                 <button
-                  key={k}
-                  onClick={() => pressKey(k)}
-                  disabled={busy}
-                  className="rounded-xl border border-line bg-elevated py-4 text-2xl font-bold active:bg-gold/20"
+                  key={i}
+                  onClick={() => k && pressKey(k)}
+                  disabled={busy || !k}
+                  aria-label={k === "del" ? "1文字消す" : undefined}
+                  className={`h-[72px] border-b border-line text-2xl text-gray-200 tabular-nums active:bg-elevated ${
+                    i % 3 !== 2 ? "border-r" : ""
+                  } ${k === "del" ? "text-base text-gray-400" : ""}`}
                 >
-                  {k}
+                  {k === "del" ? "消す" : k}
                 </button>
               ))}
-              <button onClick={reset} className="rounded-xl border border-line py-4 text-sm text-gray-400">
-                戻る
-              </button>
-              <button
-                onClick={() => pressKey("0")}
-                disabled={busy}
-                className="rounded-xl border border-line bg-elevated py-4 text-2xl font-bold active:bg-gold/20"
-              >
-                0
-              </button>
-              <button
-                onClick={() => pressKey("del")}
-                aria-label="1文字消す"
-                className="rounded-xl border border-line py-4 text-lg text-gray-400"
-              >
-                ⌫
-              </button>
             </div>
-          </div>
+          </section>
         )}
 
-        {/* 1. 名前を選ぶ */}
-        {!done && !selected && staff && (
-          <div className="space-y-2">
-            <div className="text-xs text-gray-400 text-center">自分の名前を押してください</div>
-            {staff.length === 0 ? (
-              <div className="rounded-xl border border-line p-4 text-sm text-gray-400 text-center">
-                暗証番号が決まっているスタッフがいません。お店に確認してください。
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2">
-                {staff.map((s) => (
-                  <button
-                    key={s.id}
-                    onClick={() => setSelected(s)}
-                    className={`rounded-xl border py-4 px-2 text-base font-bold ${
-                      s.working ? "border-good/60 bg-good/10 text-good" : "border-line bg-bg2"
-                    }`}
-                  >
-                    {s.name}
-                    {s.working && <span className="block text-xs font-normal">出勤中</span>}
-                  </button>
-                ))}
-              </div>
+        {/* 3. 出勤／退勤 */}
+        {step === "punch" && status && (
+          <section className="flex-1 flex flex-col px-6 pt-5 pb-8">
+            <div className="flex items-baseline justify-between">
+              <span className="text-lg text-gray-200">{status.name}</span>
+              <span className="text-sm text-gray-500">
+                {status.working && status.clockIn ? `${formatClockTime(status.clockIn, cutoff)}から出勤中` : "未出勤"}
+              </span>
+            </div>
+            {status.forgotDate && !status.working && (
+              <p className="mt-4 border-l-2 border-warn pl-3 text-sm text-warn leading-relaxed">
+                {fmtDate(status.forgotDate)}の退勤が押されていません。お店に伝えてください。今日の出勤は押せます。
+              </p>
             )}
-          </div>
+            <dl className="mt-6 border-y border-line divide-y divide-line text-sm">
+              <div className="flex justify-between py-3">
+                <dt className="text-gray-500">今の時間</dt>
+                <dd className="tabular-nums text-gray-300">{now.hm}</dd>
+              </div>
+              <div className="flex justify-between py-3">
+                <dt className="text-gray-500">{status.working ? "給料の計算（終わり）" : "給料の計算（始まり）"}</dt>
+                <dd className="tabular-nums text-gray-200 font-semibold">
+                  {formatClockTime(previewCounted(status.working ? "out" : "in", status.clockIn), cutoff)}
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-2 text-xs text-gray-500">
+              {status.working ? "30分単位で切り捨てます" : "30分単位で切り上げます"}
+            </p>
+            {error && <p className="mt-4 text-sm text-rose">{error}</p>}
+            <div className="mt-auto pt-8 space-y-3">
+              <button
+                onClick={() => punch(status.working ? "out" : "in")}
+                disabled={busy}
+                className={`w-full h-16 rounded-lg text-xl font-semibold tracking-widest disabled:opacity-50 ${
+                  status.working ? "border border-gold text-gold" : "bg-gold text-bg"
+                }`}
+              >
+                {busy ? "記録中" : status.working ? "退勤" : "出勤"}
+              </button>
+              <button onClick={reset} className="w-full py-2 text-sm text-gray-500">
+                やめる
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* 4. 完了 */}
+        {step === "done" && done && (
+          <section className="flex-1 flex flex-col px-6 pt-8 pb-8">
+            <p className="text-sm text-gold">{done.done === "in" ? "出勤を記録しました" : "退勤を記録しました"}</p>
+            <p className="mt-1 text-2xl text-gray-200">
+              {done.name}
+              <span className="text-base text-gray-400">
+                さん、{done.done === "in" ? "今日もよろしくお願いします" : "おつかれさまでした"}
+              </span>
+            </p>
+            <dl className="mt-6 border-y border-line divide-y divide-line text-sm">
+              <div className="flex justify-between py-3">
+                <dt className="text-gray-500">押した時間</dt>
+                <dd className="tabular-nums text-gray-300">{formatClockTime(done.pressedAt, cutoff)}</dd>
+              </div>
+              <div className="flex justify-between py-3">
+                <dt className="text-gray-500">{done.done === "in" ? "給料の計算（始まり）" : "給料の計算（終わり）"}</dt>
+                <dd className="tabular-nums text-gray-200 font-semibold">{formatClockTime(done.countedAt, cutoff)}</dd>
+              </div>
+            </dl>
+            {done.forgotDate && (
+              <p className="mt-4 border-l-2 border-warn pl-3 text-sm text-warn leading-relaxed">
+                {fmtDate(done.forgotDate)}の退勤が押されていません。お店に伝えてください。
+              </p>
+            )}
+            <p className="mt-4 text-xs text-gray-500">間違えた時はお店に伝えてください。</p>
+            <button onClick={reset} className="mt-auto w-full py-3 text-sm text-gray-400 border-t border-line">
+              最初の画面に戻る
+            </button>
+          </section>
         )}
       </div>
     </main>
